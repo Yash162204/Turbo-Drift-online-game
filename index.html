@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Arcade – Free Online Games</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:#07060f;color:#e9e7ff;font-family:system-ui,-apple-system,sans-serif;padding:24px 16px;text-align:center}
+  h1{font-size:2rem;margin:0 0 6px;background:linear-gradient(90deg,#00e5ff,#ff2bd6);-webkit-background-clip:text;color:transparent}
+  p.sub{color:#8f8bb8;margin:0 0 28px;font-size:.95rem}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;max-width:760px;margin:0 auto}
+  .card{background:#120f28;border:1px solid #2a2552;border-radius:14px;padding:22px 16px;text-decoration:none;color:#fff;display:flex;flex-direction:column;gap:10px;transition:transform .15s,border-color .15s}
+  .card:hover{transform:translateY(-4px);border-color:#00e5ff}
+  .emoji{font-size:2.6rem}
+  .title{font-weight:800;font-size:1.15rem}
+  .btn{margin-top:auto;display:inline-block;padding:10px;border-radius:8px;background:linear-gradient(90deg,#00e5ff,#00a6c7);color:#06040f;font-weight:800;font-size:.9rem}
+</style>
+</head>
+<body>
+  <h1>My Arcade Hub</h1>
+  <p class="sub">Choose a game and play instantly in your browser</p>
+  <div class="grid">
+    <a class="card" href="turbo-drift.html">
+      <div class="emoji">🏎️</div>
+      <div class="title">Turbo Drift</div>
+      <div class="btn">Play Now</div>
+    </a>
+    <a class="card" href="chai-dashi.html">
+      <div class="emoji">☕</div>
+      <div class="title">Chai Dashi</div>
+      <div class="btn">Play Now</div>
+    </a>
+  </div>
+</body>
+</html>
