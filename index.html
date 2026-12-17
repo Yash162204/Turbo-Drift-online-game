@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chai Dash</title>
+<meta name="claude:search" content="A small arcade game where you slide a steaming chai cup left and right to catch falling biscuits, samosas and elaichi pods while dodging chillies and lemons. Play with touch, mouse or arrow keys. Warm brown look. Similar to catch-the-falling-objects games like Fruit Catcher.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=DM+Sans:wght@400;600&display=swap">
+<style>
+/* Layout: one centered column, HUD above a portrait canvas, start/over panel laid on top of the canvas. Single dark chai-stall look by choice. */
+:root {
+  --bg: #24130d;
+  --panel: #3a2118;
+  --cream: #f6e7cf;
+  --saffron: #f5a524;
+  --chilli: #e2432b;
+  --leaf: #7bbf72;
+  --muted: #c9a98a;
+  --display: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+  --body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--cream);
+  font-family: var(--body);
+  padding-block: 12px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  justify-content: center;
+}
+.wrap { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hud { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
+.hud h1 { margin: 0; font-family: var(--display); font-weight: 800; font-size: 1.6rem; line-height: 1; letter-spacing: .01em; color: var(--saffron); }
+.stats { display: flex; gap: 14px; font-variant-numeric: tabular-nums; }
+.stat { display: flex; flex-direction: column; align-items: flex-end; }
+.stat small { font-size: .65rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+.stat b { font-family: var(--display); font-size: 1.25rem; line-height: 1.1; }
+.stage { position: relative; width: 100%; aspect-ratio: 360 / 560; max-height: calc(100vh - 90px); margin-inline: auto; border-radius: 14px; overflow: hidden; background: var(--panel); touch-action: none; }
+canvas { display: block; width: 100%; height: 100%; }
+.overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(36, 19, 13, .86); }
+.overlay[hidden] { display: none !important; }
+.overlay h2 { margin: 0; font-family: var(--display); font-weight: 800; font-size: 2.4rem; line-height: 1; color: var(--saffron); text-wrap: balance; }
+.overlay p { margin: 0; max-width: 28ch; color: var(--cream); line-height: 1.45; text-wrap: balance; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: .8rem; color: var(--muted); }
+.legend span b { color: var(--cream); font-weight: 600; }
+button { font-family: var(--display); font-weight: 800; font-size: 1.15rem; padding: 10px 28px; border: 0; border-radius: 999px; background: var(--saffron); color: #2b1608; cursor: pointer; }
+button:hover { background: #ffb93f; }
+button:focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
+.hint { font-size: .78rem; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="hud">
+    <h1>Chai Dash</h1>
+    <div class="stats">
+      <div class="stat"><small>Score</small><b id="score">0</b></div>
+      <div class="stat"><small>Best</small><b id="best">0</b></div>
+      <div class="stat"><small>Lives</small><b id="lives" aria-label="Lives">❤❤❤</b></div>
+    </div>
+  </div>
+  <div class="stage" id="stage">
+    <canvas id="cv" aria-label="Chai Dash game area"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="ovTitle">Chai Dash</h2>
+      <p id="ovText">Cup ko left-right sarkao aur nashta pakdo. Mirchi aur nimbu se bacho!</p>
+      <div class="legend">
+        <span><b>Biscuit</b> +10</span><span><b>Samosa</b> +20</span><span><b>Elaichi</b> +50</span><span style="color:var(--chilli)"><b style="color:var(--chilli)">Mirchi / Nimbu</b> −1 jaan</span>
+      </div>
+      <button id="go" type="button">Shuru karo</button>
+    </div>
+  </div>
+  <div class="hint">Touch ya mouse se cup kheencho, ya ← → keys dabao.</div>
+</div>
+
+<script>
+(function () {
+  var W = 360, H = 560;
+  var cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+  var stage = document.getElementById("stage");
+  var elScore = document.getElementById("score"), elBest = document.getElementById("best"), elLives = document.getElementById("lives");
+  var overlay = document.getElementById("overlay"), ovTitle = document.getElementById("ovTitle"), ovText = document.getElementById("ovText"), goBtn = document.getElementById("go");
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  var best = 0;
+  try { best = parseInt(localStorage.getItem("chaiDashBest") || "0", 10) || 0; } catch (e) {}
+  elBest.textContent = best;
+
+  function resize() {
+    var r = stage.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+    ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  }
+  window.addEventListener("resize", resize); resize();
+
+  var TYPES = {
+    biscuit: { pts: 10, good: true, r: 16 },
+    samosa: { pts: 20, good: true, r: 18 },
+    elaichi: { pts: 50, good: true, r: 14 },
+    chilli: { pts: 0, good: false, r: 16 },
+    lemon: { pts: 0, good: false, r: 16 }
+  };
+
+  var S = { run: false, score: 0, lives: 3, combo: 0, t: 0, spawn: 0, items: [], pops: [], shake: 0, px: W / 2, tx: W / 2, last: 0 };
+  var keys = { l: false, r: false };
+  var CUP_Y = H - 78, CUP_W = 74;
+
+  function setLives() { elLives.textContent = S.lives > 0 ? "❤".repeat(S.lives) : "—"; }
+
+  function start() {
+    S.run = true; S.score = 0; S.lives = 3; S.combo = 0; S.t = 0; S.spawn = 0.4; S.items = []; S.pops = []; S.shake = 0; S.px = S.tx = W / 2;
+    elScore.textContent = "0"; setLives();
+    overlay.hidden = true; S.last = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function over() {
+    S.run = false;
+    var isBest = S.score > best;
+    if (isBest) { best = S.score; elBest.textContent = best; try { localStorage.setItem("chaiDashBest", String(best)); } catch (e) {} }
+    ovTitle.textContent = isBest ? "Naya record!" : "Chai gir gayi";
+    ovText.textContent = "Score " + S.score + (isBest ? ". Ye aapka sabse accha score hai." : ". Best " + best + ". Ek aur try?");
+    goBtn.textContent = "Dobara khelo";
+    overlay.hidden = false; goBtn.focus();
+  }
+
+  function pickType() {
+    var r = Math.random();
+    if (r < 0.34) return "biscuit";
+    if (r < 0.56) return "samosa";
+    if (r < 0.64) return "elaichi";
+    return r < 0.83 ? "chilli" : "lemon";
+  }
+
+  function spawnItem() {
+    var k = pickType(), T = TYPES[k];
+    S.items.push({ k: k, x: T.r + Math.random() * (W - 2 * T.r), y: -T.r, vy: 130 + Math.min(S.score * 0.16, 190) + Math.random() * 40, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 4 });
+  }
+
+  function pop(x, y, text, color) { S.pops.push({ x: x, y: y, text: text, color: color, life: 0.8 }); }
+
+  function update(dt) {
+    S.t += dt;
+    if (keys.l) S.tx -= 340 * dt;
+    if (keys.r) S.tx += 340 * dt;
+    S.tx = Math.max(CUP_W / 2, Math.min(W - CUP_W / 2, S.tx));
+    S.px += (S.tx - S.px) * Math.min(1, dt * 18);
+
+    S.spawn -= dt;
+    if (S.spawn <= 0) { spawnItem(); S.spawn = Math.max(0.32, 0.85 - S.score / 1400) * (0.8 + Math.random() * 0.5); }
+
+    for (var i = S.items.length - 1; i >= 0; i--) {
+      var it = S.items[i], T = TYPES[it.k];
+      it.y += it.vy * dt; it.rot += it.vr * dt;
+      var caught = it.y + T.r * 0.6 >= CUP_Y && it.y - T.r < CUP_Y + 22 && Math.abs(it.x - S.px) < CUP_W / 2 + T.r * 0.3;
+      if (caught) {
+        S.items.splice(i, 1);
+        if (T.good) {
+          S.combo++;
+          var mult = 1 + Math.floor(S.combo / 5);
+          var gain = T.pts * mult;
+          S.score += gain; elScore.textContent = S.score;
+          pop(it.x, CUP_Y - 10, "+" + gain + (mult > 1 ? " x" + mult : ""), it.k === "elaichi" ? "#9be08f" : "#f6e7cf");
+        } else {
+          S.lives--; S.combo = 0; setLives();
+          if (!reduce) S.shake = 0.3;
+          pop(it.x, CUP_Y - 10, it.k === "chilli" ? "Teekha!" : "Khatta!", "#ff7a62");
+          if (S.lives <= 0) { over(); return; }
+        }
+      } else if (it.y - T.r > H) {
+        S.items.splice(i, 1);
+        if (T.good) S.combo = 0;
+      }
+    }
+    for (var j = S.pops.length - 1; j >= 0; j--) {
+      var p = S.pops[j]; p.life -= dt; p.y -= 42 * dt;
+      if (p.life <= 0) S.pops.splice(j, 1);
+    }
+    if (S.shake > 0) S.shake -= dt;
+  }
+
+  function drawItem(it) {
+    var T = TYPES[it.k], r = T.r;
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.rot);
+    if (it.k === "biscuit") {
+      ctx.fillStyle = "#d9a15b"; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#b07a3a"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#8a5a28";
+      [[-6, -5], [5, -6], [0, 2], [-7, 7], [7, 5]].forEach(function (d) { ctx.beginPath(); ctx.arc(d[0], d[1], 1.8, 0, 7); ctx.fill(); });
+    } else if (it.k === "samosa") {
+      ctx.fillStyle = "#e0a02e"; ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, r * 0.8); ctx.lineTo(-r, r * 0.8); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#a86f12"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = "#c98a1f"; ctx.beginPath(); ctx.moveTo(-r * 0.45, r * 0.1); ctx.lineTo(r * 0.45, r * 0.1); ctx.moveTo(-r * 0.2, -r * 0.4); ctx.lineTo(r * 0.2, -r * 0.4); ctx.stroke();
+    } else if (it.k === "elaichi") {
+      ctx.shadowColor = "#b7ff9e"; ctx.shadowBlur = 14;
+      ctx.fillStyle = "#8fd17f"; ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.62, 0, 0, 7); ctx.fill();
+      ctx.shadowBlur = 0; ctx.strokeStyle = "#4f9a47"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.moveTo(-r * 0.5, -r * 0.45); ctx.lineTo(-r * 0.5, r * 0.45); ctx.moveTo(r * 0.5, -r * 0.45); ctx.lineTo(r * 0.5, r * 0.45); ctx.stroke();
+    } else if (it.k === "chilli") {
+      ctx.fillStyle = "#e2432b"; ctx.beginPath(); ctx.moveTo(-r, -r * 0.5);
+      ctx.quadraticCurveTo(r * 0.8, -r * 0.9, r * 0.9, r * 0.9);
+      ctx.quadraticCurveTo(r * 0.1, r * 0.1, -r, r * 0.1); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#4f9a47"; ctx.fillRect(-r - 5, -r * 0.55, 7, 8);
+    } else {
+      ctx.fillStyle = "#f2d83a"; ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.78, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#c7ae1d"; ctx.beginPath(); ctx.arc(r, 0, 3, 0, 7); ctx.arc(-r, 0, 3, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#c7ae1d"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.55, r * 0.4, 0, 0, 7); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCup() {
+    var x = S.px, y = CUP_Y;
+    // saucer
+    ctx.fillStyle = "#f6e7cf"; ctx.beginPath(); ctx.ellipse(x, y + 40, 46, 9, 0, 0, 7); ctx.fill();
+    // cup body
+    ctx.fillStyle = "#fff4e0"; ctx.beginPath();
+    ctx.moveTo(x - 36, y + 6); ctx.lineTo(x + 36, y + 6); ctx.quadraticCurveTo(x + 32, y + 40, x, y + 40); ctx.quadraticCurveTo(x - 32, y + 40, x - 36, y + 6); ctx.fill();
+    // handle
+    ctx.strokeStyle = "#fff4e0"; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x + 38, y + 20, 11, -1.3, 1.3); ctx.stroke();
+    // chai surface
+    ctx.fillStyle = "#c98b4b"; ctx.beginPath(); ctx.ellipse(x, y + 6, 36, 7, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#e0b27a"; ctx.beginPath(); ctx.ellipse(x - 4, y + 5, 22, 3.5, 0, 0, 7); ctx.fill();
+    // band
+    ctx.strokeStyle = "#f5a524"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 33, y + 18); ctx.quadraticCurveTo(x, y + 26, x + 33, y + 18); ctx.stroke();
+    // steam
+    ctx.strokeStyle = "rgba(246,231,207,.5)"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    for (var i = -1; i <= 1; i++) {
+      var o = S.t * 2 + i * 1.7;
+      ctx.beginPath(); ctx.moveTo(x + i * 14, y - 2);
+      ctx.bezierCurveTo(x + i * 14 + Math.sin(o) * 7, y - 12, x + i * 14 - Math.sin(o) * 7, y - 22, x + i * 14 + Math.sin(o + 1) * 5, y - 32); ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+  }
+
+  function draw() {
+    ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    // background: warm dusk gradient and a ground strip
+    var g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#4a2a1c"); g.addColorStop(1, "#2a160e");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(245,165,36,.07)";
+    for (var i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(30 + i * 62, 60 + (i % 2) * 34, 26, 0, 7); ctx.fill(); }
+    ctx.fillStyle = "#1c0e08"; ctx.fillRect(0, H - 34, W, 34);
+    ctx.save();
+    if (S.shake > 0) ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+    S.items.forEach(drawItem);
+    drawCup();
+    ctx.restore();
+    ctx.font = "800 18px 'Baloo 2', sans-serif"; ctx.textAlign = "center";
+    S.pops.forEach(function (p) { ctx.globalAlpha = Math.max(0, p.life / 0.8); ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y); });
+    ctx.globalAlpha = 1;
+    if (S.combo >= 5) {
+      ctx.textAlign = "left"; ctx.font = "800 15px 'Baloo 2', sans-serif"; ctx.fillStyle = "#f5a524";
+      ctx.fillText("Combo " + S.combo + "  x" + (1 + Math.floor(S.combo / 5)), 12, 24);
+    }
+  }
+
+  function loop(now) {
+    if (!S.run) { draw(); return; }
+    var dt = Math.min(0.05, (now - S.last) / 1000); S.last = now;
+    update(dt); draw();
+    if (S.run) requestAnimationFrame(loop);
+  }
+
+  function pointerX(e) {
+    var r = stage.getBoundingClientRect();
+    S.tx = ((e.clientX - r.left) / r.width) * W;
+  }
+  stage.addEventListener("pointermove", pointerX);
+  stage.addEventListener("pointerdown", pointerX);
+
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowLeft" || e.key === "a") keys.l = true;
+    else if (e.key === "ArrowRight" || e.key === "d") keys.r = true;
+    else if ((e.key === " " || e.key === "Enter") && !S.run && !overlay.hidden) { e.preventDefault(); start(); return; }
+    else return;
+    e.preventDefault();
+  });
+  window.addEventListener("keyup", function (e) {
+    if (e.key === "ArrowLeft" || e.key === "a") keys.l = false;
+    if (e.key === "ArrowRight" || e.key === "d") keys.r = false;
+  });
+  goBtn.addEventListener("click", start);
+  draw();
+})();
+</script>
+
+</body>
+</html>
